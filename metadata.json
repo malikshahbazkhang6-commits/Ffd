@@ -1,0 +1,6 @@
+{
+  "name": "Audio Flow",
+  "description": "Liquid glass Bluetooth earbuds dashboard with live battery, radar proximity, audio controls, and codec telemetry.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
