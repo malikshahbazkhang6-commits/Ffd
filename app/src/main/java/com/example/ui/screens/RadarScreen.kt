@@ -21,10 +21,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.SignalCellularAlt
@@ -53,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.AudioChannel
 import com.example.data.AudioFlowUiState
+import com.example.data.CaseLidState
 import com.example.data.signalQualityLabel
 import com.example.ui.components.BluetoothRadarCanvas
 import com.example.ui.components.LucidGlassCard
@@ -78,16 +84,36 @@ fun RadarScreen(
     val t = state.telemetry
     val primaryDist = t.distanceMeters?.let { "%.1f m".format(it) } ?: "-- m"
 
-    val blips = state.scannedDevices.mapNotNull { dev ->
-        val d = dev.distanceMeters ?: return@mapNotNull null
-        RadarBlip(
-            id = dev.address,
-            label = dev.name,
-            distanceMeters = d,
-            bearingDegrees = dev.bearingOffsetDeg,
-            rssi = dev.rssi ?: -90,
-            isPrimary = dev.address == state.selectedDeviceAddress,
-        )
+    // Radar shows ONLY the connected Bluetooth earbuds & case anchored to the TOP side of the phone
+    val blips = buildList {
+        if (t.isConnected || state.selectedDeviceAddress != null) {
+            val activeAddr = state.selectedDeviceAddress ?: t.macAddress ?: "earbuds"
+            val targetBearing = t.lockedBearingDeg ?: state.compassHeadingDeg
+            add(
+                RadarBlip(
+                    id = activeAddr,
+                    label = t.deviceName ?: "Earbuds",
+                    distanceMeters = t.distanceMeters,
+                    bearingDegrees = targetBearing,
+                    rssi = t.rssi,
+                    isPrimary = true,
+                    isCase = false,
+                    isOnline = t.isConnected || t.rssi != null,
+                )
+            )
+            add(
+                RadarBlip(
+                    id = "${activeAddr}_case",
+                    label = "Case",
+                    distanceMeters = t.caseDistanceMeters ?: t.distanceMeters,
+                    bearingDegrees = (targetBearing + 42f) % 360f,
+                    rssi = t.caseRssi ?: t.rssi,
+                    isPrimary = false,
+                    isCase = true,
+                    isOnline = t.caseActive || t.caseBattery != null,
+                )
+            )
+        }
     }
 
     LazyColumn(
@@ -134,19 +160,30 @@ fun RadarScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = t.deviceName ?: "No Target Selected",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = palette.textPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier.weight(1f),
-                        )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Bluetooth,
+                                contentDescription = null,
+                                tint = if (t.isConnected) palette.statusGood else palette.textMuted,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = t.deviceName ?: "No Connected Earbuds",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = palette.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                         Text(
-                            text = "${state.scannedDevices.size} nearby",
+                            text = if (t.isConnected) "Connected" else "Offline",
                             fontFamily = JetBrainsMonoFamily,
                             fontSize = 11.5.sp,
-                            color = palette.accentPrimary,
+                            color = if (t.isConnected) palette.statusGood else palette.textMuted,
                         )
                     }
                     Spacer(modifier = Modifier.height(10.dp))
@@ -157,6 +194,7 @@ fun RadarScreen(
                         maxRangeMeters = 15f,
                         compact = false,
                         primaryDistanceText = primaryDist,
+                        directionHint = t.relativeDirectionText,
                         modifier = Modifier
                             .fillMaxWidth(0.92f)
                             .aspectRatio(1f),
@@ -337,56 +375,124 @@ fun RadarScreen(
             }
         }
 
-        // Nearby Detected Targets
-        if (state.scannedDevices.isNotEmpty()) {
-            item {
-                Text(
-                    text = "Detected Targets",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = palette.textPrimary,
-                )
-            }
-            items(state.scannedDevices.take(8), key = { it.address }) { dev ->
-                val isSelected = dev.address == state.selectedDeviceAddress
-                LucidGlassCard(
-                    accentGlow = if (isSelected) palette.accentPrimary else null,
-                    contentPadding = 12.dp,
-                    onClick = { onSelectDevice(dev.address) },
+        // Connected Earbuds & Case Dedicated Status Strip (replaces unrelated nearby list)
+        item {
+            Text(
+                text = "Tracked Bluetooth & Case",
+                style = MaterialTheme.typography.titleMedium,
+                color = palette.textPrimary,
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            LucidGlassCard(
+                accentGlow = if (t.isConnected) palette.accentPrimary else null,
+                contentPadding = 13.dp,
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = dev.name,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = palette.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                    Icon(
+                        imageVector = Icons.Rounded.Headphones,
+                        contentDescription = "Connected earbuds",
+                        tint = if (t.isConnected) palette.accentPrimary else palette.textMuted,
+                        modifier = Modifier.size(28.dp),
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = t.deviceName ?: "Bluetooth Earbuds",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = palette.textPrimary,
+                            maxLines = 1,
+                        )
+                        Text(
+                            text = when {
+                                t.leftBattery != null || t.rightBattery != null ->
+                                    "L: ${t.leftBattery?.let { "$it%" } ?: "OFF"} • R: ${t.rightBattery?.let { "$it%" } ?: "OFF"}"
+                                t.batteryOverall != null -> "Headset combined: ${t.batteryOverall}%"
+                                t.isConnected -> "Connected • L/R battery not exposed"
+                                else -> "Disconnected / OFF"
+                            },
+                            fontFamily = JetBrainsMonoFamily,
+                            fontSize = 11.sp,
+                            color = palette.textSecondary,
+                        )
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            text = primaryDist,
+                            fontFamily = OutfitFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 16.sp,
+                            color = if (t.distanceMeters != null) palette.statusGood else palette.textMuted,
+                        )
+                        Text(
+                            text = t.rssi?.let { "$it dBm" } ?: "-- dBm",
+                            fontFamily = JetBrainsMonoFamily,
+                            fontSize = 10.5.sp,
+                            color = palette.textMuted,
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            LucidGlassCard(
+                accentGlow = if (t.caseActive || t.caseBattery != null) palette.statusGood else null,
+                contentPadding = 13.dp,
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Inventory2,
+                        contentDescription = "Charging case",
+                        tint = if (t.caseActive || t.caseBattery != null) palette.statusGood else palette.textMuted,
+                        modifier = Modifier.size(28.dp),
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Charging Case",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = palette.textPrimary,
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (t.caseLidState == CaseLidState.OPEN) Icons.Rounded.LockOpen else Icons.Rounded.Lock,
+                                contentDescription = null,
+                                tint = if (t.caseLidState == CaseLidState.OPEN) palette.statusGood else palette.textMuted,
+                                modifier = Modifier.size(12.dp),
                             )
                             Text(
-                                text = dev.address,
-                                fontFamily = JetBrainsMonoFamily,
-                                fontSize = 11.sp,
-                                color = palette.textMuted,
-                            )
-                        }
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(
-                                text = dev.distanceMeters?.let { "%.1f m".format(it) } ?: "-- m",
-                                fontFamily = OutfitFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 16.sp,
-                                color = palette.statusGood,
-                            )
-                            Text(
-                                text = dev.rssi?.let { "$it dBm" } ?: "-- dBm",
+                                text = when (t.caseLidState) {
+                                    CaseLidState.OPEN -> "Lid Open"
+                                    CaseLidState.CLOSED -> "Lid Closed"
+                                    CaseLidState.UNKNOWN -> "No lid signal reported"
+                                },
                                 fontFamily = JetBrainsMonoFamily,
                                 fontSize = 11.sp,
                                 color = palette.textSecondary,
                             )
                         }
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            text = t.caseBattery?.let { "$it%" } ?: "OFF",
+                            fontFamily = OutfitFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 16.sp,
+                            color = if (t.caseBattery != null) palette.statusGood else palette.textMuted,
+                        )
+                        Text(
+                            text = t.caseDistanceMeters?.let { "%.1f m".format(it) } ?: "-- m",
+                            fontFamily = JetBrainsMonoFamily,
+                            fontSize = 10.5.sp,
+                            color = palette.textMuted,
+                        )
                     }
                 }
             }
@@ -406,7 +512,7 @@ fun RadarScreen(
                         modifier = Modifier.size(18.dp),
                     )
                     Text(
-                        text = "Distance is approximated from real BLE RSSI using the path-loss formula (${state.preferences.pathLossEnv.description}). Standard Bluetooth does not expose true 360° angle-of-arrival; radar dial rotates with your phone compass.",
+                        text = "Point the top edge (PHONE TOP ▲) forward and slowly rotate in a circle while scanning. Audio Flow records real RSSI strength by compass heading (${t.headingSamplesCount}/12 sectors sampled) to guide you toward the strongest signal—distance in meters uses the ${state.preferences.pathLossEnv.description.lowercase()} path-loss model.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = palette.textMuted,
                         fontSize = 11.5.sp,

@@ -389,10 +389,13 @@ fun LucidBatteryRing(
     ringSize: Dp = 74.dp,
     accentOverride: Color? = null,
     isCharging: Boolean = false,
+    isOff: Boolean = false,
+    badgeIcon: ImageVector? = null,
     modifier: Modifier = Modifier,
 ) {
     val palette = LucidTheme.palette
-    val targetSweep = if (percentage != null) (percentage.coerceIn(0, 100) / 100f) * 360f else 0f
+    val effectivePct = if (isOff) null else percentage
+    val targetSweep = if (effectivePct != null) (effectivePct.coerceIn(0, 100) / 100f) * 360f else 0f
     val animatedSweep by animateFloatAsState(
         targetValue = targetSweep,
         animationSpec = spring(dampingRatio = 0.78f, stiffness = 260f),
@@ -400,10 +403,10 @@ fun LucidBatteryRing(
     )
 
     val ringColor = when {
-        percentage == null -> palette.textMuted.copy(alpha = 0.45f)
+        effectivePct == null -> palette.textMuted.copy(alpha = 0.42f)
         accentOverride != null -> accentOverride
-        percentage <= 20 -> palette.statusAlert
-        percentage <= 40 -> palette.statusWarn
+        effectivePct <= 20 -> palette.statusAlert
+        effectivePct <= 40 -> palette.statusWarn
         else -> palette.statusGood
     }
 
@@ -458,14 +461,22 @@ fun LucidBatteryRing(
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    text = if (percentage != null) "$percentage%" else "--",
+                    text = when {
+                        effectivePct != null -> "$effectivePct%"
+                        isOff -> "OFF"
+                        else -> "--"
+                    },
                     fontFamily = OutfitFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = if (ringSize >= 72.dp) 18.sp else 15.sp,
-                    color = if (percentage != null) palette.textPrimary else palette.textMuted,
+                    fontSize = when {
+                        effectivePct != null && ringSize >= 72.dp -> 18.sp
+                        effectivePct != null -> 15.sp
+                        else -> 13.sp
+                    },
+                    color = if (effectivePct != null) palette.textPrimary else palette.textMuted,
                     maxLines = 1,
                 )
-                if (isCharging) {
+                if (isCharging && !isOff) {
                     Text(
                         text = "⚡",
                         fontSize = 10.sp,
@@ -478,24 +489,37 @@ fun LucidBatteryRing(
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
-            color = palette.textSecondary,
+            color = if (isOff) palette.textMuted else palette.textSecondary,
             maxLines = 1,
         )
-        if (badge.isNotEmpty()) {
+        if (badge.isNotEmpty() || badgeIcon != null) {
             Spacer(modifier = Modifier.height(2.dp))
-            Box(
+            val badgeAccent = if (isOff) palette.textMuted else (accentOverride ?: palette.accentPrimary)
+            Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(6.dp))
-                    .background((accentOverride ?: palette.accentPrimary).copy(alpha = 0.20f))
-                    .padding(horizontal = 6.dp, vertical = 1.dp),
+                    .background(badgeAccent.copy(alpha = 0.18f))
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                Text(
-                    text = badge,
-                    fontFamily = JetBrainsMonoFamily,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = accentOverride ?: palette.accentPrimary,
-                )
+                if (badgeIcon != null) {
+                    Icon(
+                        imageVector = badgeIcon,
+                        contentDescription = null,
+                        tint = badgeAccent,
+                        modifier = Modifier.size(11.dp),
+                    )
+                }
+                if (badge.isNotEmpty()) {
+                    Text(
+                        text = badge,
+                        fontFamily = JetBrainsMonoFamily,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = badgeAccent,
+                    )
+                }
             }
         }
     }

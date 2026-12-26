@@ -26,20 +26,20 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.hardware.display.DisplayManager
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.os.Build
 import android.view.Display
 import android.view.Surface
-import android.hardware.display.DisplayManager
 import androidx.core.content.ContextCompat
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Real Android Bluetooth, Audio, Battery (HFP + GATT 0x180F), Codec, and Compass manager.
- * Zero simulated data — returns real hardware telemetry or null/empty when unavailable.
+ * Real Android Bluetooth, Audio, Battery (HFP + multi-char GATT 0x180F + BLE advertisement frames),
+ * Codec, and Compass manager. Zero simulated data — each part reports only its own real value.
  */
 class BluetoothTelemetryManager(private val context: Context) {
 
@@ -61,6 +61,7 @@ class BluetoothTelemetryManager(private val context: Context) {
     private var sensorListener: SensorEventListener? = null
 
     private val gattBatteryMap = ConcurrentHashMap<String, Int>()
+    private val parsedBudsMap = ConcurrentHashMap<String, ParsedBudsTelemetry>()
     private val rssiSmoothingMap = ConcurrentHashMap<String, Float>()
     private val discoveredDevicesMap = ConcurrentHashMap<String, NearbyBtDevice>()
 
@@ -71,6 +72,10 @@ class BluetoothTelemetryManager(private val context: Context) {
 
     private val batteryServiceUuid = UUID.fromString("0000180f-0000-1000-8000-00805f9b34fb")
     private val batteryLevelCharUuid = UUID.fromString("00002a19-0000-1000-8000-00805f9b34fb")
+
+    // Queue for reading multiple 0x2A19 characteristics sequentially (some TWS headsets expose L, R, Case)
+    private val pendingBatteryChars = ArrayDeque<BluetoothGattCharacteristic>()
+    private val readBatteryValues = mutableListOf<Int>()
 
     fun checkPermissions(): PermissionStatus {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -140,6 +145,9 @@ class BluetoothTelemetryManager(private val context: Context) {
         if (btReceiver != null) return
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context?, intent: Intent?) {
+                if (intent?.action == BluetoothHeadset.ACTION_VENDOR_SPECIFIC_HEADSET_EVENT) {
+                    parseVendorHeadsetEvent(intent)
+                }
                 onEventsChanged?.invoke()
             }
         }
@@ -152,6 +160,7 @@ class BluetoothTelemetryManager(private val context: Context) {
             addAction("android.media.VOLUME_CHANGED_ACTION")
             addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
             addAction(BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED)
+            addAction(BluetoothHeadset.ACTION_VENDOR_SPECIFIC_HEADSET_EVENT)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             context.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
@@ -159,6 +168,32 @@ class BluetoothTelemetryManager(private val context: Context) {
             context.registerReceiver(receiver, filter)
         }
         btReceiver = receiver
+    }
+
+    @Suppress("DEPRECATION")
+    private fun parseVendorHeadsetEvent(intent: Intent) {
+        val device = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+        } else {
+            intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+        } ?: return
+        val cmd = intent.getStringExtra(BluetoothHeadset.EXTRA_VENDOR_SPECIFIC_HEADSET_EVENT_CMD) ?: return
+        val args = intent.getSerializableExtra(BluetoothHeadset.EXTRA_VENDOR_SPECIFIC_HEADSET_EVENT_ARGS) as? Array<*> ?: return
+
+        // Standard HFP +IPHONEACCEV reports combined headset battery (type 1, value 0..9)
+        if (cmd.contains("IPHONEACCEV", ignoreCase = true) && args.size >= 3) {
+            val count = (args[0] as? Int) ?: return
+            var idx = 1
+            for (i in 0 until count) {
+                if (idx + 1 >= args.size) break
+                val key = args[idx] as? Int
+                val value = args[idx + 1] as? Int
+                if (key == 1 && value != null && value in 0..9) {
+                    gattBatteryMap[device.address] = ((value + 1) * 10).coerceIn(0, 100)
+                }
+                idx += 2
+            }
+        }
     }
 
     private fun unregisterBroadcastReceiver() {
@@ -270,6 +305,7 @@ class BluetoothTelemetryManager(private val context: Context) {
                 isConnected = isConnected,
                 isAudioDevice = isAudio,
                 batteryLevel = battery,
+                budsTelemetry = parsedBudsMap[addr],
                 bearingOffsetDeg = deterministicBearingDegrees(addr),
                 lastSeenMs = scanned?.lastSeenMs ?: System.currentTimeMillis(),
             )
@@ -354,9 +390,7 @@ class BluetoothTelemetryManager(private val context: Context) {
         }
         val dist = estimateDistanceMeters(smoothed, txPowerRaw ?: txPowerRef, pathLossExponent)
         val hasConnect = checkPermissions().btConnectGranted
-        val name = if (hasConnect) {
-            runCatching { device.name }.getOrNull()
-        } else null
+        val name = if (hasConnect) runCatching { device.name }.getOrNull() else null
         val advName = result.scanRecord?.deviceName
         val displayName = name?.takeIf { it.isNotBlank() }
             ?: advName?.takeIf { it.isNotBlank() }
@@ -365,6 +399,12 @@ class BluetoothTelemetryManager(private val context: Context) {
         val bonded = if (hasConnect) {
             runCatching { device.bondState == BluetoothDevice.BOND_BONDED }.getOrDefault(false)
         } else false
+
+        // Decode real separate L / R / Case / Lid telemetry when broadcast in unencrypted BLE frames
+        val parsedBuds = EarbudsPacketParser.parse(result.scanRecord)
+        if (parsedBuds != null) {
+            parsedBudsMap[addr] = parsedBuds
+        }
 
         val updated = NearbyBtDevice(
             address = addr,
@@ -375,8 +415,9 @@ class BluetoothTelemetryManager(private val context: Context) {
             distanceMeters = dist,
             isBonded = bonded,
             isConnected = false,
-            isAudioDevice = if (hasConnect) isAudioClass(device) else false,
+            isAudioDevice = if (hasConnect) isAudioClass(device) || parsedBuds != null else parsedBuds != null,
             batteryLevel = gattBatteryMap[addr],
+            budsTelemetry = parsedBudsMap[addr],
             bearingOffsetDeg = deterministicBearingDegrees(addr),
             lastSeenMs = System.currentTimeMillis(),
         )
@@ -397,6 +438,9 @@ class BluetoothTelemetryManager(private val context: Context) {
         val adapter = bluetoothAdapter ?: return
         if (!adapter.isEnabled || !checkPermissions().btConnectGranted) return
         closeGatt()
+        pendingBatteryChars.clear()
+        readBatteryValues.clear()
+
         val device = runCatching { adapter.getRemoteDevice(address) }.getOrNull() ?: return
         activeGatt = runCatching {
             device.connectGatt(
@@ -411,10 +455,15 @@ class BluetoothTelemetryManager(private val context: Context) {
 
                     override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
                         if (status == BluetoothGatt.GATT_SUCCESS) {
-                            val char = gatt.getService(batteryServiceUuid)
-                                ?.getCharacteristic(batteryLevelCharUuid)
-                            if (char != null) {
-                                runCatching { gatt.readCharacteristic(char) }
+                            // Collect ALL Battery Service (0x180F) 0x2A19 characteristics (some TWS earbuds expose 2 or 3!)
+                            val chars = gatt.services
+                                .filter { it.uuid == batteryServiceUuid }
+                                .flatMap { it.characteristics }
+                                .filter { it.uuid == batteryLevelCharUuid }
+                            if (chars.isNotEmpty()) {
+                                pendingBatteryChars.clear()
+                                pendingBatteryChars.addAll(chars)
+                                readNextBatteryChar(gatt)
                             } else {
                                 runCatching { gatt.close() }
                             }
@@ -430,15 +479,67 @@ class BluetoothTelemetryManager(private val context: Context) {
                         if (status == BluetoothGatt.GATT_SUCCESS && characteristic.uuid == batteryLevelCharUuid) {
                             val level = characteristic.getIntValue(BluetoothGattCharacteristic.FORMAT_UINT8, 0)
                             if (level != null && level in 0..100) {
-                                gattBatteryMap[address] = level
-                                onGattBattery?.invoke(address, level)
+                                readBatteryValues.add(level)
                             }
                         }
-                        runCatching { gatt.close() }
+                        if (pendingBatteryChars.isNotEmpty()) {
+                            readNextBatteryChar(gatt)
+                        } else {
+                            applyGattBatteryResults(address)
+                            runCatching { gatt.close() }
+                        }
                     }
                 },
             )
         }.getOrNull()
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun readNextBatteryChar(gatt: BluetoothGatt) {
+        val next = pendingBatteryChars.removeFirstOrNull() ?: return
+        runCatching { gatt.readCharacteristic(next) }
+    }
+
+    private fun applyGattBatteryResults(address: String) {
+        when (readBatteryValues.size) {
+            1 -> {
+                val combined = readBatteryValues[0]
+                gattBatteryMap[address] = combined
+                onGattBattery?.invoke(address, combined)
+            }
+            2 -> {
+                // Separate L & R characteristics exposed (no case level)
+                val existing = parsedBudsMap[address]
+                parsedBudsMap[address] = ParsedBudsTelemetry(
+                    leftBattery = readBatteryValues[0],
+                    rightBattery = readBatteryValues[1],
+                    caseBattery = existing?.caseBattery,
+                    leftOnline = true,
+                    rightOnline = true,
+                    caseOnline = existing?.caseOnline,
+                    caseLidState = existing?.caseLidState ?: CaseLidState.UNKNOWN,
+                    protocolLabel = "Dual GATT Battery Service",
+                    lastUpdatedMs = System.currentTimeMillis(),
+                )
+                onEventsChanged?.invoke()
+            }
+            in 3..Int.MAX_VALUE -> {
+                // Separate L, R, and Case characteristics exposed
+                val existing = parsedBudsMap[address]
+                parsedBudsMap[address] = ParsedBudsTelemetry(
+                    leftBattery = readBatteryValues[0],
+                    rightBattery = readBatteryValues[1],
+                    caseBattery = readBatteryValues[2],
+                    leftOnline = true,
+                    rightOnline = true,
+                    caseOnline = true,
+                    caseLidState = existing?.caseLidState ?: CaseLidState.UNKNOWN,
+                    protocolLabel = "Multi-Cell GATT Battery",
+                    lastUpdatedMs = System.currentTimeMillis(),
+                )
+                onEventsChanged?.invoke()
+            }
+        }
     }
 
     @SuppressLint("MissingPermission")
@@ -480,7 +581,6 @@ class BluetoothTelemetryManager(private val context: Context) {
             }
         }
 
-        // Fallback: inspect real AudioManager output device info
         val outputs = getAudioOutputs()
         val btOut = outputs.firstOrNull { it.isBluetooth }
         if (btOut != null) {
@@ -594,6 +694,7 @@ class BluetoothTelemetryManager(private val context: Context) {
     fun clearDiscoveredDevices() {
         discoveredDevicesMap.clear()
         rssiSmoothingMap.clear()
+        parsedBudsMap.clear()
     }
 
     data class CodecSnapshot(

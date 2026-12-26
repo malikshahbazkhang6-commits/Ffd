@@ -30,6 +30,27 @@ enum class RefreshInterval(val label: String, val millis: Long) {
     MANUAL("Manual", 0L),
 }
 
+enum class CaseLidState(val label: String) {
+    OPEN("Open"),
+    CLOSED("Closed"),
+    UNKNOWN("No lid sensor"),
+}
+
+data class ParsedBudsTelemetry(
+    val leftBattery: Int? = null,
+    val rightBattery: Int? = null,
+    val caseBattery: Int? = null,
+    val leftCharging: Boolean = false,
+    val rightCharging: Boolean = false,
+    val caseCharging: Boolean = false,
+    val leftOnline: Boolean? = null,
+    val rightOnline: Boolean? = null,
+    val caseOnline: Boolean? = null,
+    val caseLidState: CaseLidState = CaseLidState.UNKNOWN,
+    val protocolLabel: String? = null,
+    val lastUpdatedMs: Long = 0L,
+)
+
 data class NearbyBtDevice(
     val address: String,
     val name: String,
@@ -41,6 +62,7 @@ data class NearbyBtDevice(
     val isConnected: Boolean,
     val isAudioDevice: Boolean,
     val batteryLevel: Int?,
+    val budsTelemetry: ParsedBudsTelemetry? = null,
     val bearingOffsetDeg: Float,
     val lastSeenMs: Long,
 )
@@ -65,12 +87,26 @@ data class EarbudsTelemetry(
     val leftBattery: Int? = null,
     val rightBattery: Int? = null,
     val caseBattery: Int? = null,
+    val leftCharging: Boolean = false,
+    val rightCharging: Boolean = false,
+    val caseCharging: Boolean = false,
+    val leftActive: Boolean = false,
+    val rightActive: Boolean = false,
+    val caseActive: Boolean = false,
+    val caseLidState: CaseLidState = CaseLidState.UNKNOWN,
+    val batteryProtocol: String? = null,
     val batterySourceNote: String = "Connect earbuds to read battery",
     val rssi: Int? = null,
     val txPower: Int? = null,
     val distanceMeters: Float? = null,
+    val caseDistanceMeters: Float? = null,
+    val caseRssi: Int? = null,
     val proximityLabel: String = "No Signal",
     val proximityRange: String = "Awaiting device",
+    val lockedBearingDeg: Float? = null,
+    val hasDirectionalLock: Boolean = false,
+    val headingSamplesCount: Int = 0,
+    val relativeDirectionText: String = "Sweep phone to locate",
     val frequencyText: String = "2.4 GHz ISM",
     val codecName: String? = null,
     val sampleRateHz: Int? = null,

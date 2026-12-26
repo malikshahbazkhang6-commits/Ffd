@@ -11,6 +11,7 @@ import com.example.data.AppTab
 import com.example.data.AudioChannel
 import com.example.data.AudioFlowUiState
 import com.example.data.BluetoothTelemetryManager
+import com.example.data.CaseLidState
 import com.example.data.EarbudsTelemetry
 import com.example.data.NearbyBtDevice
 import com.example.data.PathLossEnv
@@ -41,12 +42,17 @@ class AudioFlowViewModel(application: Application) : AndroidViewModel(applicatio
     private var uptimeJob: Job? = null
     private var connectedSinceMs: Long? = null
     private val rssiHistoryBuffer = ArrayDeque<Int>(24)
+    // Real signal-strength-by-compass-heading buckets (12 x 30° sectors) for directional sweep lock
+    private val headingRssiBuckets = HashMap<Int, Float>()
+    private var latestCompassHeadingDeg: Float = 0f
 
     init {
         btManager.attachListeners(
             onEventsChanged = { refreshTelemetry() },
             onHeadingChanged = { heading ->
+                latestCompassHeadingDeg = heading
                 _uiState.update { it.copy(compassHeadingDeg = heading) }
+                refreshDirectionEstimate()
             },
             onScanUpdated = { devices ->
                 _uiState.update { state ->
@@ -119,17 +125,19 @@ class AudioFlowViewModel(application: Application) : AndroidViewModel(applicatio
             emptyList()
         }
 
+        // Only track the actively connected device (or explicitly user-selected paired/tracked device)
         val currentSelected = _uiState.value.selectedDeviceAddress
         val activeDevice: NearbyBtDevice? =
             paired.firstOrNull { it.address == currentSelected }
-                ?: _uiState.value.scannedDevices.firstOrNull { it.address == currentSelected }
                 ?: paired.firstOrNull { it.isConnected && it.isAudioDevice }
                 ?: paired.firstOrNull { it.isConnected }
-                ?: _uiState.value.scannedDevices.firstOrNull { it.isAudioDevice }
+                ?: _uiState.value.scannedDevices.firstOrNull { it.address == currentSelected }
 
         val scannedMatch = activeDevice?.address?.let { addr ->
             _uiState.value.scannedDevices.firstOrNull { it.address == addr }
         }
+
+        val buds = scannedMatch?.budsTelemetry ?: activeDevice?.budsTelemetry
 
         val effectiveRssi = scannedMatch?.rssi ?: activeDevice?.rssi
         val effectiveTx = scannedMatch?.txPower ?: activeDevice?.txPower
@@ -141,7 +149,17 @@ class AudioFlowViewModel(application: Application) : AndroidViewModel(applicatio
             if (rssiHistoryBuffer.lastOrNull() != effectiveRssi) {
                 rssiHistoryBuffer.addLast(effectiveRssi)
             }
+            // Record real RSSI in the current 30° phone-pointing compass sector
+            val sector = ((((latestCompassHeadingDeg % 360f) + 360f) % 360f) / 30f).toInt().coerceIn(0, 11)
+            val prevSector = headingRssiBuckets[sector]
+            headingRssiBuckets[sector] = if (prevSector == null) {
+                effectiveRssi.toFloat()
+            } else {
+                prevSector * 0.65f + effectiveRssi * 0.35f
+            }
         }
+
+        val (lockedBearing, hasLock, relDirText) = computeDirectionLock(effectiveRssi != null)
 
         val isConnected = activeDevice?.isConnected == true
         if (isConnected && connectedSinceMs == null) {
@@ -156,14 +174,27 @@ class AudioFlowViewModel(application: Application) : AndroidViewModel(applicatio
             BluetoothTelemetryManager.CodecSnapshot(null, null, null, null, "Bluetooth unavailable")
         }
 
+        // STRICT SEPARATION: never mirror batteryOverall into leftBattery / rightBattery / caseBattery!
         val overallBat = activeDevice?.batteryLevel
+        val leftBat = buds?.leftBattery
+        val rightBat = buds?.rightBattery
+        val caseBat = buds?.caseBattery
+        val leftActive = buds?.leftOnline ?: (isConnected && leftBat != null)
+        val rightActive = buds?.rightOnline ?: (isConnected && rightBat != null)
+        val caseActive = buds?.caseOnline ?: (caseBat != null)
+        val lidState = buds?.caseLidState ?: CaseLidState.UNKNOWN
+
         val batNote = when {
             !isSupported -> "No Bluetooth radio detected on this device"
             !isEnabled -> "Enable Bluetooth to read earbud battery"
             !perms.btConnectGranted -> "Grant Nearby Devices permission"
-            activeDevice == null -> "Pair or connect earbuds to read battery"
-            overallBat != null -> "Reported via Bluetooth HFP/GATT (combined level)"
-            else -> "Device did not expose standard battery level over Android API"
+            activeDevice == null -> "Connect Bluetooth earbuds to show real battery & radar"
+            leftBat != null || rightBat != null || caseBat != null ->
+                "Separate cells via ${buds?.protocolLabel ?: "BLE telemetry"} • Lid: ${lidState.label}"
+            overallBat != null ->
+                "Headset reports combined battery ($overallBat%) only — L/R/Case levels not exposed by this device"
+            else ->
+                "Connected device has not exposed individual L/R/Case battery levels"
         }
 
         val outputs = if (updateOutputs) btManager.getAudioOutputs() else _uiState.value.audioOutputs
@@ -176,15 +207,29 @@ class AudioFlowViewModel(application: Application) : AndroidViewModel(applicatio
             deviceName = activeDevice?.name,
             macAddress = if (perms.btConnectGranted) activeDevice?.address else null,
             batteryOverall = overallBat,
-            leftBattery = null, // Standard Android API exposes combined HFP/GATT level only
-            rightBattery = null,
-            caseBattery = null,
+            leftBattery = leftBat,
+            rightBattery = rightBat,
+            caseBattery = caseBat,
+            leftCharging = buds?.leftCharging == true,
+            rightCharging = buds?.rightCharging == true,
+            caseCharging = buds?.caseCharging == true,
+            leftActive = leftActive,
+            rightActive = rightActive,
+            caseActive = caseActive,
+            caseLidState = lidState,
+            batteryProtocol = buds?.protocolLabel,
             batterySourceNote = batNote,
             rssi = effectiveRssi,
             txPower = effectiveTx,
             distanceMeters = effectiveDist,
+            caseDistanceMeters = if (caseActive) effectiveDist else null,
+            caseRssi = if (caseActive) effectiveRssi else null,
             proximityLabel = proxLabel,
             proximityRange = proxRange,
+            lockedBearingDeg = lockedBearing,
+            hasDirectionalLock = hasLock,
+            headingSamplesCount = headingRssiBuckets.size,
+            relativeDirectionText = relDirText,
             frequencyText = if (isEnabled) "2.4 GHz ISM" else "Standby",
             codecName = codec.codecName,
             sampleRateHz = codec.sampleRateHz,
@@ -212,14 +257,52 @@ class AudioFlowViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun selectDevice(address: String) {
         rssiHistoryBuffer.clear()
+        headingRssiBuckets.clear()
         _uiState.update {
             it.copy(
                 selectedDeviceAddress = address,
-                statusBanner = "Tracking device on radar",
+                statusBanner = "Tracking selected Bluetooth device",
             )
         }
         btManager.tryReadGattBattery(address)
         refreshTelemetry()
+    }
+
+    private fun computeDirectionLock(hasSignal: Boolean): Triple<Float?, Boolean, String> {
+        if (!hasSignal || headingRssiBuckets.isEmpty()) {
+            return Triple(null, false, "No signal yet")
+        }
+        val bestEntry = headingRssiBuckets.maxByOrNull { it.value } ?: return Triple(null, false, "No signal yet")
+        val bestHeadingDeg = (bestEntry.key * 30f + 15f) % 360f
+        if (headingRssiBuckets.size < 2) {
+            return Triple(bestHeadingDeg, false, "Rotate phone to lock direction")
+        }
+        val rel = ((bestHeadingDeg - latestCompassHeadingDeg + 540f) % 360f) - 180f
+        val dirText = when {
+            rel in -22f..22f -> "Straight Ahead (Phone Top)"
+            rel in 22f..68f -> "Ahead Right (${rel.toInt()}°)"
+            rel in 68f..115f -> "Turn Right (${rel.toInt()}°)"
+            rel in -68f..-22f -> "Ahead Left (${(-rel).toInt()}°)"
+            rel in -115f..-68f -> "Turn Left (${(-rel).toInt()}°)"
+            else -> "Behind You"
+        }
+        return Triple(bestHeadingDeg, true, dirText)
+    }
+
+    private fun refreshDirectionEstimate() {
+        val current = _uiState.value.telemetry
+        if (current.rssi == null) return
+        val (lockedBearing, hasLock, relDirText) = computeDirectionLock(true)
+        _uiState.update {
+            it.copy(
+                telemetry = it.telemetry.copy(
+                    lockedBearingDeg = lockedBearing,
+                    hasDirectionalLock = hasLock,
+                    headingSamplesCount = headingRssiBuckets.size,
+                    relativeDirectionText = relDirText,
+                )
+            )
+        }
     }
 
     fun toggleBleScan() {
@@ -248,7 +331,7 @@ class AudioFlowViewModel(application: Application) : AndroidViewModel(applicatio
         _uiState.update {
             it.copy(
                 isScanning = started,
-                statusBanner = if (started) "Scanning 2.4 GHz BLE devices..." else "Unable to start BLE scan",
+                statusBanner = if (started) "Scanning for connected earbuds & case…" else "Unable to start BLE scan",
             )
         }
     }
@@ -256,6 +339,7 @@ class AudioFlowViewModel(application: Application) : AndroidViewModel(applicatio
     fun clearScanResults() {
         btManager.clearDiscoveredDevices()
         rssiHistoryBuffer.clear()
+        headingRssiBuckets.clear()
         _uiState.update { it.copy(scannedDevices = emptyList()) }
         refreshTelemetry()
     }

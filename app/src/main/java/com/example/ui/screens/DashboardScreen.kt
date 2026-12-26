@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.BluetoothDisabled
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Place
@@ -101,21 +102,37 @@ fun DashboardScreen(
     val t = state.telemetry
     val primaryDistStr = t.distanceMeters?.let { "%.1f m".format(it) } ?: "-- m"
 
+    // Radar shows ONLY the connected Bluetooth earbuds & case anchored to the TOP side of the phone
     val radarBlips = buildList {
-        val activeAddr = state.selectedDeviceAddress
-        state.scannedDevices.take(5).forEach { dev ->
-            val d = dev.distanceMeters ?: return@forEach
-            val r = dev.rssi ?: -85
+        if (t.isConnected || state.selectedDeviceAddress != null) {
+            val activeAddr = state.selectedDeviceAddress ?: t.macAddress ?: "earbuds"
+            val targetBearing = t.lockedBearingDeg ?: state.compassHeadingDeg
             add(
                 RadarBlip(
-                    id = dev.address,
-                    label = dev.name,
-                    distanceMeters = d,
-                    bearingDegrees = dev.bearingOffsetDeg,
-                    rssi = r,
-                    isPrimary = dev.address == activeAddr,
+                    id = activeAddr,
+                    label = t.deviceName ?: "Earbuds",
+                    distanceMeters = t.distanceMeters,
+                    bearingDegrees = targetBearing,
+                    rssi = t.rssi,
+                    isPrimary = true,
+                    isCase = false,
+                    isOnline = t.isConnected || t.rssi != null,
                 )
             )
+            if (t.caseActive || t.caseBattery != null || t.caseLidState != com.example.data.CaseLidState.UNKNOWN) {
+                add(
+                    RadarBlip(
+                        id = "${activeAddr}_case",
+                        label = "Case",
+                        distanceMeters = t.caseDistanceMeters ?: t.distanceMeters,
+                        bearingDegrees = (targetBearing + 42f) % 360f,
+                        rssi = t.caseRssi ?: t.rssi,
+                        isPrimary = false,
+                        isCase = true,
+                        isOnline = t.caseActive || t.caseBattery != null,
+                    )
+                )
+            }
         }
     }
 
@@ -277,17 +294,25 @@ fun DashboardScreen(
                         title = t.deviceName ?: stringResource(R.string.label_your_earbuds),
                         trailing = {
                             if (t.batteryOverall != null) {
-                                Box(
+                                Row(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(50))
                                         .background(palette.statusGood.copy(alpha = 0.16f))
                                         .border(1.dp, palette.statusGood.copy(alpha = 0.5f), RoundedCornerShape(50))
-                                        .padding(horizontal = 10.dp, vertical = 3.dp),
+                                        .padding(horizontal = 9.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Bluetooth,
+                                        contentDescription = null,
+                                        tint = palette.statusGood,
+                                        modifier = Modifier.size(12.dp),
+                                    )
                                     Text(
-                                        text = "BT ${t.batteryOverall}%",
+                                        text = "Headset ${t.batteryOverall}%",
                                         fontFamily = JetBrainsMonoFamily,
-                                        fontSize = 11.sp,
+                                        fontSize = 10.5.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = palette.statusGood,
                                     )
@@ -307,17 +332,19 @@ fun DashboardScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         EarbudsCaseIllustration(
-                            caseBattery = t.caseBattery ?: t.batteryOverall,
+                            caseBattery = t.caseBattery,
                             isConnected = t.isConnected,
-                            leftActive = t.isConnected,
-                            rightActive = t.isConnected,
+                            leftActive = t.leftActive,
+                            rightActive = t.rightActive,
+                            caseCharging = t.caseCharging,
+                            lidState = t.caseLidState,
                             modifier = Modifier
-                                .weight(1.05f)
-                                .aspectRatio(0.95f),
+                                .weight(1.08f)
+                                .aspectRatio(0.92f),
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Column(
-                            modifier = Modifier.weight(1.25f),
+                            modifier = Modifier.weight(1.22f),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
@@ -326,18 +353,24 @@ fun DashboardScreen(
                                 horizontalArrangement = Arrangement.SpaceEvenly,
                             ) {
                                 LucidBatteryRing(
-                                    percentage = t.leftBattery ?: t.batteryOverall,
+                                    percentage = t.leftBattery,
                                     label = "Left",
                                     badge = "L",
                                     ringSize = 72.dp,
                                     accentOverride = palette.leftChannelColor,
+                                    isCharging = t.leftCharging,
+                                    isOff = !t.leftActive && t.leftBattery == null,
+                                    badgeIcon = Icons.Rounded.Headphones,
                                 )
                                 LucidBatteryRing(
-                                    percentage = t.rightBattery ?: t.batteryOverall,
+                                    percentage = t.rightBattery,
                                     label = "Right",
                                     badge = "R",
                                     ringSize = 72.dp,
                                     accentOverride = palette.rightChannelColor,
+                                    isCharging = t.rightCharging,
+                                    isOff = !t.rightActive && t.rightBattery == null,
+                                    badgeIcon = Icons.Rounded.Headphones,
                                 )
                             }
                             LucidBatteryRing(
@@ -346,6 +379,9 @@ fun DashboardScreen(
                                 badge = "CASE",
                                 ringSize = 64.dp,
                                 accentOverride = palette.statusGood,
+                                isCharging = t.caseCharging,
+                                isOff = !t.caseActive && t.caseBattery == null,
+                                badgeIcon = Icons.Rounded.Inventory2,
                             )
                         }
                     }
