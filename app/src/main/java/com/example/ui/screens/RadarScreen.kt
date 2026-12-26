@@ -25,9 +25,7 @@ import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Radar
@@ -52,10 +50,12 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.AudioChannel
 import com.example.data.AudioFlowUiState
 import com.example.data.CaseLidState
@@ -106,7 +106,7 @@ fun RadarScreen(
                     id = "${activeAddr}_case",
                     label = "Case",
                     distanceMeters = t.caseDistanceMeters ?: t.distanceMeters,
-                    bearingDegrees = (targetBearing + 42f) % 360f,
+                    bearingDegrees = (targetBearing + 125f) % 360f,
                     rssi = t.caseRssi ?: t.rssi,
                     isPrimary = false,
                     isCase = true,
@@ -393,10 +393,10 @@ fun RadarScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Headphones,
+                        painter = painterResource(id = R.drawable.ic_earbuds_pro),
                         contentDescription = "Connected earbuds",
                         tint = if (t.isConnected) palette.accentPrimary else palette.textMuted,
-                        modifier = Modifier.size(28.dp),
+                        modifier = Modifier.size(30.dp),
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -446,10 +446,10 @@ fun RadarScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Inventory2,
+                        painter = painterResource(id = R.drawable.ic_charging_case),
                         contentDescription = "Charging case",
                         tint = if (t.caseActive || t.caseBattery != null) palette.statusGood else palette.textMuted,
-                        modifier = Modifier.size(28.dp),
+                        modifier = Modifier.size(30.dp),
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(

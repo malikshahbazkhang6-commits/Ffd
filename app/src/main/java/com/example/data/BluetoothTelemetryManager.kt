@@ -145,14 +145,17 @@ class BluetoothTelemetryManager(private val context: Context) {
         if (btReceiver != null) return
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context?, intent: Intent?) {
-                if (intent?.action == BluetoothHeadset.ACTION_VENDOR_SPECIFIC_HEADSET_EVENT) {
-                    parseVendorHeadsetEvent(intent)
+                when (intent?.action) {
+                    BluetoothHeadset.ACTION_VENDOR_SPECIFIC_HEADSET_EVENT -> parseVendorHeadsetEvent(intent)
+                    BluetoothDevice.ACTION_FOUND -> handleClassicFound(intent)
                 }
                 onEventsChanged?.invoke()
             }
         }
         val filter = IntentFilter().apply {
             addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
+            addAction(BluetoothDevice.ACTION_FOUND)
+            addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED)
             addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
             addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
             addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
@@ -168,6 +171,48 @@ class BluetoothTelemetryManager(private val context: Context) {
             context.registerReceiver(receiver, filter)
         }
         btReceiver = receiver
+    }
+
+    @SuppressLint("MissingPermission")
+    @Suppress("DEPRECATION")
+    private fun handleClassicFound(intent: Intent) {
+        val device = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+        } else {
+            intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+        } ?: return
+        val rssiShort = intent.getShortExtra(BluetoothDevice.EXTRA_RSSI, Short.MIN_VALUE)
+        if (rssiShort == Short.MIN_VALUE) return
+        val rssi = rssiShort.toInt()
+        val addr = device.address ?: return
+
+        val prev = rssiSmoothingMap[addr]
+        val smoothed = if (prev == null) rssi.toFloat() else (prev * 0.55f + rssi * 0.45f)
+        rssiSmoothingMap[addr] = smoothed
+        val dist = estimateDistanceMeters(smoothed, -59, 2.2)
+
+        val hasConnect = checkPermissions().btConnectGranted
+        val name = if (hasConnect) {
+            runCatching { device.name }.getOrNull()?.takeIf { it.isNotBlank() }
+        } else null
+        val existing = discoveredDevicesMap[addr]
+        val updated = NearbyBtDevice(
+            address = addr,
+            name = name ?: existing?.name ?: "BT Device (${addr.takeLast(5)})",
+            rssi = rssi,
+            smoothedRssi = smoothed,
+            txPower = existing?.txPower,
+            distanceMeters = dist,
+            isBonded = if (hasConnect) runCatching { device.bondState == BluetoothDevice.BOND_BONDED }.getOrDefault(false) else false,
+            isConnected = existing?.isConnected ?: false,
+            isAudioDevice = if (hasConnect) isAudioClass(device) else (existing?.isAudioDevice ?: false),
+            batteryLevel = gattBatteryMap[addr] ?: existing?.batteryLevel,
+            budsTelemetry = parsedBudsMap[addr] ?: existing?.budsTelemetry,
+            bearingOffsetDeg = deterministicBearingDegrees(addr),
+            lastSeenMs = System.currentTimeMillis(),
+        )
+        discoveredDevicesMap[addr] = updated
+        onScanUpdated?.invoke(discoveredDevicesMap.values.sortedByDescending { it.rssi ?: -120 })
     }
 
     @Suppress("DEPRECATION")
@@ -427,10 +472,30 @@ class BluetoothTelemetryManager(private val context: Context) {
 
     @SuppressLint("MissingPermission")
     fun stopBleScan() {
-        val cb = scanCallback ?: return
-        runCatching { leScanner?.stopScan(cb) }
+        val cb = scanCallback
+        if (cb != null) {
+            runCatching { leScanner?.stopScan(cb) }
+        }
         scanCallback = null
         isScanning = false
+        stopClassicDiscovery()
+    }
+
+    @SuppressLint("MissingPermission")
+    fun startClassicDiscovery(): Boolean {
+        val adapter = bluetoothAdapter ?: return false
+        if (!adapter.isEnabled || !checkPermissions().btScanGranted) return false
+        return runCatching {
+            if (!adapter.isDiscovering) adapter.startDiscovery() else true
+        }.getOrDefault(false)
+    }
+
+    @SuppressLint("MissingPermission")
+    fun stopClassicDiscovery() {
+        val adapter = bluetoothAdapter ?: return
+        runCatching {
+            if (adapter.isDiscovering) adapter.cancelDiscovery()
+        }
     }
 
     @SuppressLint("MissingPermission")

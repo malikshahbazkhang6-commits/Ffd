@@ -28,8 +28,6 @@ import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.BluetoothDisabled
 import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Headphones
-import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Place
@@ -56,6 +54,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -125,7 +124,7 @@ fun DashboardScreen(
                         id = "${activeAddr}_case",
                         label = "Case",
                         distanceMeters = t.caseDistanceMeters ?: t.distanceMeters,
-                        bearingDegrees = (targetBearing + 42f) % 360f,
+                        bearingDegrees = (targetBearing + 125f) % 360f,
                         rssi = t.caseRssi ?: t.rssi,
                         isPrimary = false,
                         isCase = true,
@@ -290,7 +289,7 @@ fun DashboardScreen(
             LucidGlassCard(modifier = Modifier.fillMaxWidth()) {
                 Column {
                     LucidSectionHeader(
-                        icon = Icons.Rounded.Headphones,
+                        painter = painterResource(id = R.drawable.ic_earbuds_pro),
                         title = t.deviceName ?: stringResource(R.string.label_your_earbuds),
                         trailing = {
                             if (t.batteryOverall != null) {
@@ -339,14 +338,14 @@ fun DashboardScreen(
                             caseCharging = t.caseCharging,
                             lidState = t.caseLidState,
                             modifier = Modifier
-                                .weight(1.08f)
-                                .aspectRatio(0.92f),
+                                .weight(1.0f)
+                                .aspectRatio(0.95f),
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                         Column(
-                            modifier = Modifier.weight(1.22f),
+                            modifier = Modifier.weight(1.25f),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -356,32 +355,32 @@ fun DashboardScreen(
                                     percentage = t.leftBattery,
                                     label = "Left",
                                     badge = "L",
-                                    ringSize = 72.dp,
+                                    ringSize = 66.dp,
                                     accentOverride = palette.leftChannelColor,
                                     isCharging = t.leftCharging,
-                                    isOff = !t.leftActive && t.leftBattery == null,
-                                    badgeIcon = Icons.Rounded.Headphones,
+                                    isOff = !t.leftActive,
+                                    badgePainter = painterResource(id = R.drawable.ic_earbud_left),
                                 )
                                 LucidBatteryRing(
                                     percentage = t.rightBattery,
                                     label = "Right",
                                     badge = "R",
-                                    ringSize = 72.dp,
+                                    ringSize = 66.dp,
                                     accentOverride = palette.rightChannelColor,
                                     isCharging = t.rightCharging,
-                                    isOff = !t.rightActive && t.rightBattery == null,
-                                    badgeIcon = Icons.Rounded.Headphones,
+                                    isOff = !t.rightActive,
+                                    badgePainter = painterResource(id = R.drawable.ic_earbud_right),
                                 )
                             }
                             LucidBatteryRing(
                                 percentage = t.caseBattery,
                                 label = stringResource(R.string.label_charging_case),
                                 badge = "CASE",
-                                ringSize = 64.dp,
+                                ringSize = 60.dp,
                                 accentOverride = palette.statusGood,
                                 isCharging = t.caseCharging,
                                 isOff = !t.caseActive && t.caseBattery == null,
-                                badgeIcon = Icons.Rounded.Inventory2,
+                                badgePainter = painterResource(id = R.drawable.ic_charging_case),
                             )
                         }
                     }

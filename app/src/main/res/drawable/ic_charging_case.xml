@@ -1,0 +1,10 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Closed rounded Pro charging case lid & body with seam + LED dot -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M7,4H17C19.8,4 22,6.2 22,9V9.6H2V9C2,6.2 4.2,4 7,4ZM2,11.1H22V15C22,17.8 19.8,20 17,20H7C4.2,20 2,17.8 2,15V11.1ZM12,13.2C11.2,13.2 10.6,13.8 10.6,14.6C10.6,15.4 11.2,16 12,16C12.8,16 13.4,15.4 13.4,14.6C13.4,13.8 12.8,13.2 12,13.2Z" />
+</vector>

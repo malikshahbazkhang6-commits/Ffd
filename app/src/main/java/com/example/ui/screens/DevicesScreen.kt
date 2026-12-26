@@ -26,7 +26,6 @@ import androidx.compose.material.icons.rounded.BluetoothSearching
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DevicesOther
-import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
@@ -46,10 +45,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.AudioFlowUiState
 import com.example.data.NearbyBtDevice
 import com.example.ui.components.LucidGlassCard
@@ -221,7 +222,7 @@ fun DevicesScreen(
         // Paired Devices Section
         item {
             LucidSectionHeader(
-                icon = Icons.Rounded.Headphones,
+                painter = painterResource(id = R.drawable.ic_earbuds_pro),
                 title = "Paired Devices (${pairedFiltered.size})",
                 accentColor = palette.statusGood,
             )
@@ -331,12 +332,21 @@ private fun DeviceRowCard(
                     .border(1.dp, iconColor.copy(alpha = 0.55f), CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    imageVector = if (device.isAudioDevice) Icons.Rounded.Headphones else Icons.Rounded.DevicesOther,
-                    contentDescription = null,
-                    tint = iconColor,
-                    modifier = Modifier.size(21.dp),
-                )
+                if (device.isAudioDevice) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_earbuds_pro),
+                        contentDescription = null,
+                        tint = iconColor,
+                        modifier = Modifier.size(22.dp),
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.DevicesOther,
+                        contentDescription = null,
+                        tint = iconColor,
+                        modifier = Modifier.size(21.dp),
+                    )
+                }
             }
             Column(modifier = Modifier.weight(1f)) {
                 Row(

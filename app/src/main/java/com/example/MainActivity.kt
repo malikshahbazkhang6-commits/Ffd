@@ -33,12 +33,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Radar
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Settings
@@ -60,6 +58,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -255,11 +254,11 @@ private fun AudioFlowApp(viewModel: AudioFlowViewModel) {
     }
 }
 
-private fun tabIcon(tab: AppTab, selected: Boolean): ImageVector = when (tab) {
+private fun tabIcon(tab: AppTab, selected: Boolean): ImageVector? = when (tab) {
     AppTab.HOME -> if (selected) Icons.Rounded.Home else Icons.Outlined.Home
     AppTab.RADAR -> if (selected) Icons.Rounded.Radar else Icons.Outlined.Radar
     AppTab.CONTROLS -> if (selected) Icons.Rounded.Tune else Icons.Outlined.Tune
-    AppTab.DEVICES -> if (selected) Icons.Rounded.Headphones else Icons.Outlined.Headphones
+    AppTab.DEVICES -> null
     AppTab.SETTINGS -> if (selected) Icons.Rounded.Settings else Icons.Outlined.Settings
 }
 
@@ -319,12 +318,22 @@ private fun LucidBottomNavBar(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    Icon(
-                        imageVector = tabIcon(tab, selected),
-                        contentDescription = tab.label,
-                        tint = if (selected) palette.accentPrimary else palette.textMuted,
-                        modifier = Modifier.size(22.dp),
-                    )
+                    val iconVec = tabIcon(tab, selected)
+                    if (iconVec != null) {
+                        Icon(
+                            imageVector = iconVec,
+                            contentDescription = tab.label,
+                            tint = if (selected) palette.accentPrimary else palette.textMuted,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    } else {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_earbuds_pro),
+                            contentDescription = tab.label,
+                            tint = if (selected) palette.accentPrimary else palette.textMuted,
+                            modifier = Modifier.size(23.dp),
+                        )
+                    }
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = tab.label,
@@ -376,12 +385,22 @@ private fun LucidNavRail(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
-                Icon(
-                    imageVector = tabIcon(tab, selected),
-                    contentDescription = tab.label,
-                    tint = if (selected) palette.accentPrimary else palette.textMuted,
-                    modifier = Modifier.size(24.dp),
-                )
+                val iconVec = tabIcon(tab, selected)
+                if (iconVec != null) {
+                    Icon(
+                        imageVector = iconVec,
+                        contentDescription = tab.label,
+                        tint = if (selected) palette.accentPrimary else palette.textMuted,
+                        modifier = Modifier.size(24.dp),
+                    )
+                } else {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_earbuds_pro),
+                        contentDescription = tab.label,
+                        tint = if (selected) palette.accentPrimary else palette.textMuted,
+                        modifier = Modifier.size(25.dp),
+                    )
+                }
                 Spacer(modifier = Modifier.height(3.dp))
                 Text(
                     text = tab.label,

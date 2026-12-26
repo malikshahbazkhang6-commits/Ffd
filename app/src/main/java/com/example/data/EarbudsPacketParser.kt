@@ -35,11 +35,11 @@ object EarbudsPacketParser {
     }
 
     private fun parseAppleProximity(data: ByteArray, nowMs: Long): ParsedBudsTelemetry? {
-        // Need at least type (0x07), length (>= 0x19), prefix, model(2), status, battery(2), lid
-        if (data.size < 10) return null
+        // Apple Proximity Pairing (0x07): standard AirPods use len >= 0x19; many Pro2 clones emit shorter frames (>= 9 bytes)
+        if (data.size < 9) return null
         val type = data[0].toInt() and 0xFF
         val len = data[1].toInt() and 0xFF
-        if (type != 0x07 || len < 0x19 || data.size < 12) return null
+        if (type != 0x07 || len < 0x09) return null
 
         val status = data[5].toInt() and 0xFF
         val flipped = (status and 0x20) == 0 // UTP bit indicates primary bud side
@@ -64,7 +64,6 @@ object EarbudsPacketParser {
         val rightCharging = if (flipped) (chargeFlags and 0x01) != 0 else (chargeFlags and 0x02) != 0
         val caseCharging = (chargeFlags and 0x04) != 0
 
-        // Only trust lid state when a valid case battery or lid counter is present
         val lidState = when {
             caseBat == null && leftBat == null && rightBat == null -> CaseLidState.UNKNOWN
             (lidByte and 0x08) != 0 -> CaseLidState.OPEN

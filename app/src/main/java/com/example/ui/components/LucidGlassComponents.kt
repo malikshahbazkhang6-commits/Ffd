@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -391,6 +392,7 @@ fun LucidBatteryRing(
     isCharging: Boolean = false,
     isOff: Boolean = false,
     badgeIcon: ImageVector? = null,
+    badgePainter: Painter? = null,
     modifier: Modifier = Modifier,
 ) {
     val palette = LucidTheme.palette
@@ -403,7 +405,8 @@ fun LucidBatteryRing(
     )
 
     val ringColor = when {
-        effectivePct == null -> palette.textMuted.copy(alpha = 0.42f)
+        isOff -> palette.textMuted.copy(alpha = 0.42f)
+        effectivePct == null -> (accentOverride ?: palette.accentPrimary).copy(alpha = 0.85f)
         accentOverride != null -> accentOverride
         effectivePct <= 20 -> palette.statusAlert
         effectivePct <= 40 -> palette.statusWarn
@@ -423,9 +426,8 @@ fun LucidBatteryRing(
                 val inset = strokeWidth / 2f + 2.dp.toPx()
                 val arcSize = Size(size.width - inset * 2, size.height - inset * 2)
 
-                // Track ring
                 drawArc(
-                    color = palette.ringTrack,
+                    color = if (!isOff && effectivePct == null) ringColor.copy(alpha = 0.25f) else palette.ringTrack,
                     startAngle = 0f,
                     sweepAngle = 360f,
                     useCenter = false,
@@ -434,7 +436,6 @@ fun LucidBatteryRing(
                     style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
                 )
 
-                // Soft glow behind active arc
                 if (animatedSweep > 1f) {
                     drawArc(
                         color = ringColor.copy(alpha = 0.25f),
@@ -445,7 +446,6 @@ fun LucidBatteryRing(
                         size = arcSize,
                         style = Stroke(width = strokeWidth + 5.dp.toPx(), cap = StrokeCap.Round),
                     )
-                    // Main luminous arc
                     drawArc(
                         brush = Brush.sweepGradient(
                             colors = listOf(ringColor, palette.accentPrimary, ringColor)
@@ -457,6 +457,16 @@ fun LucidBatteryRing(
                         size = arcSize,
                         style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
                     )
+                } else if (!isOff && effectivePct == null) {
+                    drawArc(
+                        color = ringColor,
+                        startAngle = -90f,
+                        sweepAngle = 360f,
+                        useCenter = false,
+                        topLeft = Offset(inset, inset),
+                        size = arcSize,
+                        style = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round),
+                    )
                 }
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -464,16 +474,20 @@ fun LucidBatteryRing(
                     text = when {
                         effectivePct != null -> "$effectivePct%"
                         isOff -> "OFF"
-                        else -> "--"
+                        else -> "ON"
                     },
                     fontFamily = OutfitFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = when {
                         effectivePct != null && ringSize >= 72.dp -> 18.sp
                         effectivePct != null -> 15.sp
-                        else -> 13.sp
+                        else -> 13.5.sp
                     },
-                    color = if (effectivePct != null) palette.textPrimary else palette.textMuted,
+                    color = when {
+                        effectivePct != null -> palette.textPrimary
+                        isOff -> palette.textMuted
+                        else -> (accentOverride ?: palette.accentPrimary)
+                    },
                     maxLines = 1,
                 )
                 if (isCharging && !isOff) {
@@ -492,7 +506,7 @@ fun LucidBatteryRing(
             color = if (isOff) palette.textMuted else palette.textSecondary,
             maxLines = 1,
         )
-        if (badge.isNotEmpty() || badgeIcon != null) {
+        if (badge.isNotEmpty() || badgeIcon != null || badgePainter != null) {
             Spacer(modifier = Modifier.height(2.dp))
             val badgeAccent = if (isOff) palette.textMuted else (accentOverride ?: palette.accentPrimary)
             Row(
@@ -503,12 +517,19 @@ fun LucidBatteryRing(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                if (badgeIcon != null) {
+                if (badgePainter != null) {
+                    Icon(
+                        painter = badgePainter,
+                        contentDescription = null,
+                        tint = badgeAccent,
+                        modifier = Modifier.size(13.dp),
+                    )
+                } else if (badgeIcon != null) {
                     Icon(
                         imageVector = badgeIcon,
                         contentDescription = null,
                         tint = badgeAccent,
-                        modifier = Modifier.size(11.dp),
+                        modifier = Modifier.size(12.dp),
                     )
                 }
                 if (badge.isNotEmpty()) {
@@ -662,6 +683,39 @@ fun LucidSectionHeader(
             contentDescription = null,
             tint = iconTint,
             modifier = Modifier.size(20.dp),
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            color = palette.textPrimary,
+            modifier = Modifier.weight(1f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (trailing != null) trailing()
+    }
+}
+
+@Composable
+fun LucidSectionHeader(
+    painter: Painter,
+    title: String,
+    modifier: Modifier = Modifier,
+    accentColor: Color? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    val palette = LucidTheme.palette
+    val iconTint = accentColor ?: palette.accentPrimary
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            painter = painter,
+            contentDescription = null,
+            tint = iconTint,
+            modifier = Modifier.size(21.dp),
         )
         Spacer(modifier = Modifier.width(8.dp))
         Text(

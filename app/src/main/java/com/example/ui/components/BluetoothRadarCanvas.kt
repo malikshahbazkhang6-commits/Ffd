@@ -2,9 +2,12 @@ package com.example.ui.components
 
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -21,8 +24,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bluetooth
-import androidx.compose.material.icons.rounded.Headphones
-import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -32,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -40,10 +42,12 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LucidTheme
 import kotlin.math.PI
@@ -64,10 +68,11 @@ data class RadarBlip(
 )
 
 /**
- * Phone-UP forward-facing liquid-glass Bluetooth proximity sonar radar.
- * - Top edge ("▲ UP") always represents the top edge of the user's phone!
- * - Shows a glowing forward vision cone from the phone's top edge.
- * - Plots ONLY the connected Bluetooth earbuds and its charging case using real compass-RSSI lock.
+ * Phone-UP live compass-tracking Bluetooth Radar:
+ * - Zero label overlap! Minimum polar radius keeps blips well clear of the center Bluetooth node.
+ * - Radial outward labels place tags away from the center circle.
+ * - Smooth spring rotation tracks live phone movement & Bluetooth waves in real time.
+ * - Continuous live sonar waves pulse out from center Bluetooth phone node & active earbuds blip.
  */
 @Composable
 fun BluetoothRadarCanvas(
@@ -87,7 +92,7 @@ fun BluetoothRadarCanvas(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = if (isScanning) 3000 else 5600, easing = LinearEasing),
+            animation = tween(durationMillis = if (isScanning) 2600 else 5000, easing = LinearEasing),
             repeatMode = RepeatMode.Restart,
         ),
         label = "sweep_angle",
@@ -101,24 +106,29 @@ fun BluetoothRadarCanvas(
         ),
         label = "ping_pulse",
     )
+    val smoothHeading by animateFloatAsState(
+        targetValue = headingDegrees,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioNoBouncy),
+        label = "smooth_heading",
+    )
 
     BoxWithConstraints(modifier = modifier) {
         val boxW = constraints.maxWidth.toFloat()
         val boxH = constraints.maxHeight.toFloat()
         val diameter = min(boxW, boxH)
-        val radius = (diameter / 2f) * 0.86f
+        val radius = (diameter / 2f) * 0.85f
         val cx = boxW / 2f
         val cy = boxH / 2f
 
         Canvas(modifier = Modifier.fillMaxSize()) {
             val c = Offset(size.width / 2f, size.height / 2f)
-            val r = (min(size.width, size.height) / 2f) * 0.86f
+            val r = (min(size.width, size.height) / 2f) * 0.85f
 
-            // Outer ambient glow
+            // Ambient outer aura
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        palette.accentPrimary.copy(alpha = 0.18f),
+                        palette.accentPrimary.copy(alpha = 0.20f),
                         palette.accentTertiary.copy(alpha = 0.08f),
                         Color.Transparent,
                     ),
@@ -134,7 +144,7 @@ fun BluetoothRadarCanvas(
                 brush = Brush.radialGradient(
                     colors = listOf(
                         palette.accentPrimary.copy(alpha = if (palette.isDark) 0.14f else 0.10f),
-                        palette.backgroundDeep.copy(alpha = if (palette.isDark) 0.72f else 0.25f),
+                        palette.backgroundDeep.copy(alpha = if (palette.isDark) 0.74f else 0.25f),
                     ),
                     center = c,
                     radius = r,
@@ -143,18 +153,13 @@ fun BluetoothRadarCanvas(
                 center = c,
             )
 
-            // Forward-facing PHONE TOP ("UP") translucent cone beam
+            // Forward PHONE TOP ("UP") cone beam
             val conePath = Path().apply {
                 moveTo(c.x, c.y)
                 arcTo(
-                    rect = androidx.compose.ui.geometry.Rect(
-                        left = c.x - r,
-                        top = c.y - r,
-                        right = c.x + r,
-                        bottom = c.y + r,
-                    ),
-                    startAngleDegrees = -112f,
-                    sweepAngleDegrees = 44f,
+                    rect = Rect(left = c.x - r, top = c.y - r, right = c.x + r, bottom = c.y + r),
+                    startAngleDegrees = -114f,
+                    sweepAngleDegrees = 48f,
                     forceMoveTo = false,
                 )
                 close()
@@ -163,8 +168,8 @@ fun BluetoothRadarCanvas(
                 path = conePath,
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        palette.accentPrimary.copy(alpha = 0.26f),
-                        palette.accentPrimary.copy(alpha = 0.08f),
+                        palette.accentPrimary.copy(alpha = 0.28f),
+                        palette.accentPrimary.copy(alpha = 0.06f),
                         Color.Transparent,
                     ),
                     center = c,
@@ -173,19 +178,31 @@ fun BluetoothRadarCanvas(
             )
 
             // Concentric meter rings
-            val ringFractions = if (compact) listOf(0.35f, 0.67f, 1f) else listOf(0.25f, 0.50f, 0.75f, 1f)
+            val ringFractions = if (compact) listOf(0.38f, 0.70f, 1f) else listOf(0.28f, 0.54f, 0.78f, 1f)
             ringFractions.forEachIndexed { idx, frac ->
                 val isOuter = idx == ringFractions.lastIndex
                 drawCircle(
-                    color = palette.accentPrimary.copy(alpha = if (isOuter) 0.78f else 0.28f),
+                    color = palette.accentPrimary.copy(alpha = if (isOuter) 0.80f else 0.26f),
                     radius = r * frac,
                     center = c,
                     style = Stroke(width = if (isOuter) 2.dp.toPx() else 1.dp.toPx()),
                 )
             }
 
-            // Crosshair lines rotating with real device compass heading (North-linked dial)
-            rotate(degrees = -headingDegrees, pivot = c) {
+            // Live pulsing radio wave rings expanding from phone center Bluetooth node
+            val wave1 = pingPulse
+            val wave2 = (pingPulse + 0.5f) % 1f
+            listOf(wave1, wave2).forEach { p ->
+                drawCircle(
+                    color = palette.accentPrimary.copy(alpha = (1f - p) * (if (isScanning) 0.42f else 0.22f)),
+                    radius = r * (0.14f + 0.86f * p),
+                    center = c,
+                    style = Stroke(width = 1.6.dp.toPx()),
+                )
+            }
+
+            // Crosshair compass dial rotating smoothly with real phone heading
+            rotate(degrees = -smoothHeading, pivot = c) {
                 val crossColor = palette.accentPrimary.copy(alpha = 0.22f)
                 drawLine(crossColor, Offset(c.x - r, c.y), Offset(c.x + r, c.y), 1.dp.toPx())
                 drawLine(crossColor, Offset(c.x, c.y - r), Offset(c.x, c.y + r), 1.dp.toPx())
@@ -196,9 +213,9 @@ fun BluetoothRadarCanvas(
                 }
             }
 
-            // Center upward axis line straight toward phone top
+            // Center dashed vertical reference axis to ▲ PHONE TOP
             drawLine(
-                color = palette.accentPrimary.copy(alpha = 0.48f),
+                color = palette.accentPrimary.copy(alpha = 0.52f),
                 start = c,
                 end = Offset(c.x, c.y - r),
                 strokeWidth = 1.4.dp.toPx(),
@@ -211,8 +228,8 @@ fun BluetoothRadarCanvas(
                     brush = Brush.sweepGradient(
                         0f to Color.Transparent,
                         0.72f to Color.Transparent,
-                        0.96f to palette.accentPrimary.copy(alpha = if (isScanning) 0.42f else 0.22f),
-                        1f to palette.accentPrimary.copy(alpha = if (isScanning) 0.75f else 0.35f),
+                        0.96f to palette.accentPrimary.copy(alpha = if (isScanning) 0.45f else 0.22f),
+                        1f to palette.accentPrimary.copy(alpha = if (isScanning) 0.78f else 0.35f),
                         center = c,
                     ),
                     startAngle = 0f,
@@ -230,14 +247,16 @@ fun BluetoothRadarCanvas(
                 )
             }
 
-            // Dashed tether lines & expanding sonar rings toward connected earbuds & case
+            // Dashed tether lines & live pulse rings around connected earbuds & case
             blips.forEach { blip ->
-                val dist = blip.distanceMeters ?: 4.0f
-                val normalizedDist = (dist / maxRangeMeters).coerceIn(0.32f, 0.80f)
-                // bearingDegrees is compass heading; subtracting phone heading places straight-ahead at 12 o'clock (UP)!
-                val angleRad = (blip.bearingDegrees - headingDegrees - 90f) * (PI / 180.0)
-                val bx = c.x + (r * normalizedDist * cos(angleRad)).toFloat()
-                val by = c.y + (r * normalizedDist * sin(angleRad)).toFloat()
+                val rawNorm = if (blip.distanceMeters != null) {
+                    (blip.distanceMeters / maxRangeMeters).coerceIn(0.56f, 0.80f)
+                } else {
+                    if (blip.isCase) 0.68f else 0.62f
+                }
+                val angleRad = (blip.bearingDegrees - smoothHeading - 90f) * (PI / 180.0)
+                val bx = c.x + (r * rawNorm * cos(angleRad)).toFloat()
+                val by = c.y + (r * rawNorm * sin(angleRad)).toFloat()
                 val blipOffset = Offset(bx, by)
                 val blipColor = when {
                     !blip.isOnline -> palette.textMuted
@@ -246,15 +265,15 @@ fun BluetoothRadarCanvas(
                 }
 
                 drawLine(
-                    color = blipColor.copy(alpha = if (blip.isOnline) 0.78f else 0.32f),
+                    color = blipColor.copy(alpha = if (blip.isOnline) 0.78f else 0.35f),
                     start = c,
                     end = blipOffset,
-                    strokeWidth = 1.6.dp.toPx(),
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(9f, 7f), 0f),
+                    strokeWidth = 1.5.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f),
                 )
                 if (blip.isOnline) {
                     drawCircle(
-                        color = blipColor.copy(alpha = (1f - pingPulse) * 0.65f),
+                        color = blipColor.copy(alpha = (1f - pingPulse) * 0.70f),
                         radius = (if (compact) 16.dp else 22.dp).toPx() * (0.65f + 0.95f * pingPulse),
                         center = blipOffset,
                         style = Stroke(width = 1.6.dp.toPx()),
@@ -263,14 +282,14 @@ fun BluetoothRadarCanvas(
             }
         }
 
-        // Fixed Top ("▲ UP") Phone Front Anchor Badge
+        // Fixed Top ("▲ PHONE TOP") Anchor
         Row(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .padding(top = if (compact) 0.dp else 2.dp)
                 .clip(RoundedCornerShape(50))
-                .background(palette.backgroundDeep.copy(alpha = 0.90f))
-                .border(1.dp, palette.accentPrimary.copy(alpha = 0.80f), RoundedCornerShape(50))
+                .background(palette.backgroundDeep.copy(alpha = 0.92f))
+                .border(1.dp, palette.accentPrimary.copy(alpha = 0.82f), RoundedCornerShape(50))
                 .padding(horizontal = if (compact) 5.dp else 8.dp, vertical = if (compact) 1.dp else 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -297,7 +316,7 @@ fun BluetoothRadarCanvas(
                 .size(centerNodeSize)
                 .clip(CircleShape)
                 .background(Brush.radialGradient(listOf(palette.accentPrimary, palette.accentTertiary)))
-                .border(1.4.dp, Color.White.copy(alpha = 0.72f), CircleShape),
+                .border(1.4.dp, Color.White.copy(alpha = 0.75f), CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -308,14 +327,19 @@ fun BluetoothRadarCanvas(
             )
         }
 
-        // Interactive icon markers anchored strictly relative to PHONE TOP ("UP")
+        // Icon Markers spaced well away from center node with non-overlapping outward labels!
         val blipSizeDp = if (compact) 26.dp else 36.dp
         blips.forEach { blip ->
-            val dist = blip.distanceMeters ?: 4.0f
-            val normalizedDist = (dist / maxRangeMeters).coerceIn(0.32f, 0.80f)
-            val angleRad = (blip.bearingDegrees - headingDegrees - 90f) * (PI / 180.0)
-            val bx = cx + (radius * normalizedDist * cos(angleRad)).toFloat()
-            val by = cy + (radius * normalizedDist * sin(angleRad)).toFloat()
+            val rawNorm = if (blip.distanceMeters != null) {
+                (blip.distanceMeters / maxRangeMeters).coerceIn(0.56f, 0.80f)
+            } else {
+                if (blip.isCase) 0.68f else 0.62f
+            }
+            val angleRad = (blip.bearingDegrees - smoothHeading - 90f) * (PI / 180.0)
+            val cosA = cos(angleRad).toFloat()
+            val sinA = sin(angleRad).toFloat()
+            val bx = cx + radius * rawNorm * cosA
+            val by = cy + radius * rawNorm * sinA
             val blipColor = when {
                 !blip.isOnline -> palette.textMuted
                 blip.isCase -> palette.statusGood
@@ -335,26 +359,31 @@ fun BluetoothRadarCanvas(
                     modifier = Modifier
                         .size(blipSizeDp)
                         .clip(CircleShape)
-                        .background(palette.backgroundDeep.copy(alpha = 0.92f))
+                        .background(palette.backgroundDeep.copy(alpha = 0.94f))
                         .border(2.dp, blipColor, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = if (blip.isCase) Icons.Rounded.Inventory2 else Icons.Rounded.Headphones,
+                        painter = painterResource(
+                            id = if (blip.isCase) R.drawable.ic_charging_case else R.drawable.ic_earbuds_pro
+                        ),
                         contentDescription = blip.label,
                         tint = blipColor,
-                        modifier = Modifier.size(if (compact) 14.dp else 19.dp),
+                        modifier = Modifier.size(if (compact) 15.dp else 21.dp),
                     )
                 }
                 if (!compact) {
+                    // Place pill label OUTWARD from center along the radial vector so it NEVER covers the center Bluetooth circle!
+                    val labelDx = (cosA * 18f).dp
+                    val labelDy = (sinA * 28f).dp
                     val meterSuffix = blip.distanceMeters?.let { " • %.1fm".format(it) } ?: ""
                     val tagText = if (blip.isOnline) "${blip.label}$meterSuffix" else "${blip.label} • OFF"
                     Box(
                         modifier = Modifier
-                            .offset(y = 26.dp)
+                            .offset(x = labelDx, y = labelDy)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(palette.backgroundDeep.copy(alpha = 0.90f))
-                            .border(0.8.dp, blipColor.copy(alpha = 0.65f), RoundedCornerShape(8.dp))
+                            .background(palette.backgroundDeep.copy(alpha = 0.92f))
+                            .border(0.9.dp, blipColor.copy(alpha = 0.65f), RoundedCornerShape(8.dp))
                             .padding(horizontal = 6.dp, vertical = 2.dp),
                     ) {
                         Text(
@@ -387,18 +416,20 @@ fun BluetoothRadarCanvas(
                     fontSize = 9.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = palette.textPrimary,
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
         }
 
-        // Empty state when no earbuds connected
+        // Empty state
         if (blips.isEmpty() && !compact) {
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = 36.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(palette.backgroundDeep.copy(alpha = 0.82f))
+                    .background(palette.backgroundDeep.copy(alpha = 0.85f))
                     .border(1.dp, palette.glassBorderMid, RoundedCornerShape(10.dp))
                     .padding(horizontal = 10.dp, vertical = 4.dp),
             ) {
@@ -437,8 +468,10 @@ fun BluetoothRadarCanvas(
                     text = primaryDistanceText,
                     fontFamily = JetBrainsMonoFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = if (compact) 11.5.sp else 13.5.sp,
+                    fontSize = if (compact) 11.sp else 13.sp,
                     color = palette.textPrimary,
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
         }
