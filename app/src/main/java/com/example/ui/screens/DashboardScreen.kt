@@ -38,12 +38,15 @@ import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SignalCellularAlt
 import androidx.compose.material.icons.rounded.StopCircle
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.VolumeDown
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -93,6 +96,7 @@ fun DashboardScreen(
     onLeftVolumeChange: (Float) -> Unit,
     onRightVolumeChange: (Float) -> Unit,
     onMasterVolumeChange: (Float) -> Unit,
+    onToggleStereoReverse: (Boolean) -> Unit,
     onOpenBtSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -585,6 +589,68 @@ fun DashboardScreen(
                         onValueChange = onMasterVolumeChange,
                         accentColor = palette.accentPrimary,
                         modifier = Modifier.testTag("master_volume_slider"),
+                    )
+                }
+            }
+        }
+
+        // Compact Stereo Reverse Audio Quick Card (opens full lab in Controls)
+        item {
+            val isReversed = state.preferences.stereoReverseEnabled
+            val modeAccent = if (isReversed) palette.accentSecondary else palette.accentPrimary
+            LucidGlassCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("dashboard_stereo_reverse_card"),
+                accentGlow = if (isReversed) palette.accentSecondary else null,
+                onClick = { onNavigateTab(AppTab.CONTROLS) },
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(modeAccent.copy(alpha = 0.20f))
+                            .border(1.dp, modeAccent.copy(alpha = 0.60f), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SwapHoriz,
+                            contentDescription = "Stereo Reverse Audio",
+                            tint = modeAccent,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Stereo Reverse Audio",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = palette.textPrimary,
+                            maxLines = 1,
+                        )
+                        Text(
+                            text = if (isReversed) "L ↔ R Reversed • Tap for PUBG test" else "Normal Audio • Tap for L/R & PUBG test",
+                            fontFamily = JetBrainsMonoFamily,
+                            fontSize = 10.sp,
+                            color = modeAccent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Switch(
+                        checked = isReversed,
+                        onCheckedChange = onToggleStereoReverse,
+                        modifier = Modifier.testTag("dashboard_reverse_switch"),
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color(0xFF06101B),
+                            checkedTrackColor = palette.accentSecondary,
+                            uncheckedThumbColor = palette.textSecondary,
+                            uncheckedTrackColor = palette.ringTrack,
+                        ),
                     )
                 }
             }

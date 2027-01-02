@@ -17,6 +17,17 @@ enum class AudioChannel(val label: String, val shortLabel: String) {
     RIGHT("Right", "R"),
 }
 
+enum class PubgTestCue(
+    val title: String,
+    val sourceLabel: String,
+    val sourceChannel: AudioChannel,
+) {
+    FOOTSTEPS_LEFT("Footsteps", "Left", AudioChannel.LEFT),
+    GUNSHOT_RIGHT("Gunshot", "Right", AudioChannel.RIGHT),
+    VEHICLE_SWEEP("Vehicle L→R", "Pan", AudioChannel.BOTH),
+    GRENADE_RIGHT("Grenade Ping", "Right", AudioChannel.RIGHT),
+}
+
 enum class PathLossEnv(val label: String, val exponent: Double, val description: String) {
     OPEN_SPACE("Open", 1.9, "Clear line of sight"),
     INDOOR("Indoor", 2.2, "Typical home or office"),
@@ -129,6 +140,7 @@ data class AudioFlowPreferences(
     val leftBalance: Float = 0.85f,
     val rightBalance: Float = 0.85f,
     val linkedBalance: Boolean = false,
+    val stereoReverseEnabled: Boolean = false,
 )
 
 data class PermissionStatus(
@@ -155,6 +167,9 @@ data class AudioFlowUiState(
     val isPlayingTestTone: Boolean = false,
     val activeTestToneHz: Float = 1000f,
     val activeTestChannel: AudioChannel = AudioChannel.BOTH,
+    val isPlayingPubgTest: Boolean = false,
+    val activePubgCue: PubgTestCue? = null,
+    val lastActualOutputChannel: AudioChannel? = null,
     val masterVolume: Float = 0.5f,
     val masterVolumeStep: Int = 7,
     val masterVolumeMax: Int = 15,

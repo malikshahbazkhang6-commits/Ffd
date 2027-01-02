@@ -191,6 +191,7 @@ private fun AudioFlowApp(viewModel: AudioFlowViewModel) {
                                     onLeftVolumeChange = viewModel::setLeftBalance,
                                     onRightVolumeChange = viewModel::setRightBalance,
                                     onMasterVolumeChange = viewModel::setMasterVolume,
+                                    onToggleStereoReverse = viewModel::setStereoReverseEnabled,
                                     onOpenBtSettings = viewModel::openBluetoothSettings,
                                 )
 
@@ -215,6 +216,9 @@ private fun AudioFlowApp(viewModel: AudioFlowViewModel) {
                                     onPlayTestTone = viewModel::playHearingTestTone,
                                     onStopPlayback = viewModel::stopAudioPlayback,
                                     onToggleFindEarbuds = viewModel::toggleFindEarbuds,
+                                    onToggleStereoReverse = viewModel::setStereoReverseEnabled,
+                                    onTogglePubgTest = viewModel::togglePubgAudioTest,
+                                    onOpenAccessibilitySettings = viewModel::openAccessibilitySettings,
                                 )
 
                                 AppTab.DEVICES -> DevicesScreen(

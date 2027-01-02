@@ -30,6 +30,7 @@ class PreferencesRepository(private val context: Context) {
         val LEFT_BALANCE = floatPreferencesKey("left_balance")
         val RIGHT_BALANCE = floatPreferencesKey("right_balance")
         val LINKED_BALANCE = booleanPreferencesKey("linked_balance")
+        val STEREO_REVERSE_ENABLED = booleanPreferencesKey("stereo_reverse_enabled")
     }
 
     val preferencesFlow: Flow<AudioFlowPreferences> = context.audioFlowDataStore.data
@@ -64,6 +65,7 @@ class PreferencesRepository(private val context: Context) {
             leftBalance = (this[Keys.LEFT_BALANCE] ?: 0.85f).coerceIn(0f, 1f),
             rightBalance = (this[Keys.RIGHT_BALANCE] ?: 0.85f).coerceIn(0f, 1f),
             linkedBalance = this[Keys.LINKED_BALANCE] ?: false,
+            stereoReverseEnabled = this[Keys.STEREO_REVERSE_ENABLED] ?: false,
         )
     }
 
@@ -108,6 +110,10 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setLinkedBalance(linked: Boolean) {
         context.audioFlowDataStore.edit { it[Keys.LINKED_BALANCE] = linked }
+    }
+
+    suspend fun setStereoReverseEnabled(enabled: Boolean) {
+        context.audioFlowDataStore.edit { it[Keys.STEREO_REVERSE_ENABLED] = enabled }
     }
 
     suspend fun resetAll() {

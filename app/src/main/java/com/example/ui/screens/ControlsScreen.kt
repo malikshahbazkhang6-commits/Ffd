@@ -62,6 +62,7 @@ import com.example.data.AudioFlowUiState
 import com.example.ui.components.LucidGlassCard
 import com.example.ui.components.LucidSectionHeader
 import com.example.ui.components.LucidVolumeSlider
+import com.example.ui.components.StereoReverseAudioSection
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LucidTheme
 import com.example.ui.theme.OutfitFamily
@@ -81,6 +82,9 @@ fun ControlsScreen(
     onPlayTestTone: (Float, AudioChannel) -> Unit,
     onStopPlayback: () -> Unit,
     onToggleFindEarbuds: (AudioChannel) -> Unit,
+    onToggleStereoReverse: (Boolean) -> Unit,
+    onTogglePubgTest: () -> Unit,
+    onOpenAccessibilitySettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = LucidTheme.palette
@@ -106,6 +110,18 @@ fun ControlsScreen(
                     color = palette.textSecondary,
                 )
             }
+        }
+
+        // New: Stereo Reverse Audio Section (Real PCM L <-> R channel swap + PUBG spatial test)
+        item {
+            StereoReverseAudioSection(
+                state = state,
+                onToggleReverse = onToggleStereoReverse,
+                onPlayChannelTest = { ch -> onPlayTestTone(state.activeTestToneHz, ch) },
+                onStopPlayback = onStopPlayback,
+                onTogglePubgTest = onTogglePubgTest,
+                onOpenAccessibilitySettings = onOpenAccessibilitySettings,
+            )
         }
 
         // Master System Volume (real AudioManager STREAM_MUSIC)

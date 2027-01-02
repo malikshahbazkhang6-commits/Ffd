@@ -16,6 +16,7 @@ import com.example.data.EarbudsTelemetry
 import com.example.data.NearbyBtDevice
 import com.example.data.PathLossEnv
 import com.example.data.PreferencesRepository
+import com.example.data.PubgTestCue
 import com.example.data.RefreshInterval
 import com.example.data.SoundBeaconEngine
 import com.example.data.proximityBucket
@@ -379,20 +380,35 @@ class AudioFlowViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun toggleFindEarbuds(channel: AudioChannel = _uiState.value.findingChannel) {
         val state = _uiState.value
+        val reversed = state.preferences.stereoReverseEnabled
+        val physicalCh = mapOutputChannel(channel, reversed)
         if (state.isFindingEarbuds && state.findingChannel == channel) {
             soundEngine.stopAll()
-            _uiState.update { it.copy(isFindingEarbuds = false, statusBanner = "Ping stopped") }
+            _uiState.update {
+                it.copy(
+                    isFindingEarbuds = false,
+                    lastActualOutputChannel = null,
+                    statusBanner = "Ping stopped",
+                )
+            }
         } else {
             _uiState.update {
                 it.copy(
                     isFindingEarbuds = true,
                     isPlayingTestTone = false,
+                    isPlayingPubgTest = false,
+                    activePubgCue = null,
                     findingChannel = channel,
-                    statusBanner = "Playing locate ping (${channel.label})",
+                    lastActualOutputChannel = physicalCh,
+                    statusBanner = if (reversed && channel != AudioChannel.BOTH) {
+                        "Playing locate ping (${channel.shortLabel} → ${physicalCh.shortLabel} reversed)"
+                    } else {
+                        "Playing locate ping (${channel.label})"
+                    },
                 )
             }
-            soundEngine.startFindPing(channel) {
-                _uiState.update { it.copy(isFindingEarbuds = false) }
+            soundEngine.startFindPing(channel, reverseStereo = reversed) {
+                _uiState.update { it.copy(isFindingEarbuds = false, lastActualOutputChannel = null) }
             }
         }
     }
@@ -407,13 +423,22 @@ class AudioFlowViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun playHearingTestTone(frequencyHz: Float, channel: AudioChannel) {
         val prefs = _uiState.value.preferences
+        val reversed = prefs.stereoReverseEnabled
+        val physicalCh = mapOutputChannel(channel, reversed)
         _uiState.update {
             it.copy(
                 isPlayingTestTone = true,
                 isFindingEarbuds = false,
+                isPlayingPubgTest = false,
+                activePubgCue = null,
                 activeTestToneHz = frequencyHz,
                 activeTestChannel = channel,
-                statusBanner = "Playing ${frequencyHz.toInt()} Hz tone (${channel.label})",
+                lastActualOutputChannel = physicalCh,
+                statusBanner = if (reversed && channel != AudioChannel.BOTH) {
+                    "Playing ${frequencyHz.toInt()} Hz (Source ${channel.shortLabel} → Output ${physicalCh.shortLabel})"
+                } else {
+                    "Playing ${frequencyHz.toInt()} Hz tone (${channel.label})"
+                },
             )
         }
         soundEngine.playTestTone(
@@ -421,14 +446,92 @@ class AudioFlowViewModel(application: Application) : AndroidViewModel(applicatio
             channel = channel,
             leftBalance = prefs.leftBalance,
             rightBalance = prefs.rightBalance,
+            reverseStereo = reversed,
         ) {
-            _uiState.update { it.copy(isPlayingTestTone = false) }
+            _uiState.update { it.copy(isPlayingTestTone = false, lastActualOutputChannel = null) }
         }
     }
 
+    fun togglePubgAudioTest() {
+        val state = _uiState.value
+        if (state.isPlayingPubgTest) {
+            stopAudioPlayback()
+            _uiState.update { it.copy(statusBanner = "PUBG spatial test stopped") }
+            return
+        }
+        val prefs = state.preferences
+        val reversed = prefs.stereoReverseEnabled
+        _uiState.update {
+            it.copy(
+                isPlayingPubgTest = true,
+                isPlayingTestTone = false,
+                isFindingEarbuds = false,
+                activePubgCue = PubgTestCue.FOOTSTEPS_LEFT,
+                lastActualOutputChannel = mapOutputChannel(PubgTestCue.FOOTSTEPS_LEFT.sourceChannel, reversed),
+                statusBanner = if (reversed) {
+                    "PUBG test running with L ↔ R Reverse ON"
+                } else {
+                    "PUBG test running in Normal Stereo"
+                },
+            )
+        }
+        soundEngine.playPubgSpatialTest(
+            leftBalance = prefs.leftBalance,
+            rightBalance = prefs.rightBalance,
+            reverseStereo = reversed,
+            onCueChanged = { cue ->
+                _uiState.update {
+                    it.copy(
+                        activePubgCue = cue,
+                        lastActualOutputChannel = mapOutputChannel(cue.sourceChannel, reversed),
+                    )
+                }
+            },
+            onFinished = {
+                _uiState.update {
+                    it.copy(
+                        isPlayingPubgTest = false,
+                        activePubgCue = null,
+                        lastActualOutputChannel = null,
+                    )
+                }
+            },
+        )
+    }
+
+    fun setStereoReverseEnabled(enabled: Boolean) {
+        stopAudioPlayback()
+        _uiState.update {
+            it.copy(
+                preferences = it.preferences.copy(stereoReverseEnabled = enabled),
+                statusBanner = if (enabled) {
+                    "Stereo Reverse ON (L ↔ R swapped for in-app audio)"
+                } else {
+                    "Normal Audio mode restored (L → L, R → R)"
+                },
+            )
+        }
+        viewModelScope.launch { prefsRepo.setStereoReverseEnabled(enabled) }
+    }
+
+    private fun mapOutputChannel(source: AudioChannel, reversed: Boolean): AudioChannel =
+        if (!reversed) source else when (source) {
+            AudioChannel.LEFT -> AudioChannel.RIGHT
+            AudioChannel.RIGHT -> AudioChannel.LEFT
+            AudioChannel.BOTH -> AudioChannel.BOTH
+        }
+
     fun stopAudioPlayback() {
         soundEngine.stopAll()
-        _uiState.update { it.copy(isFindingEarbuds = false, isPlayingTestTone = false) }
+        _uiState.update {
+            it.copy(
+                isFindingEarbuds = false,
+                isPlayingTestTone = false,
+                isPlayingPubgTest = false,
+                activePubgCue = null,
+                lastActualOutputChannel = null,
+            )
+        }
     }
 
     fun setMasterVolume(fraction: Float) {
@@ -555,6 +658,13 @@ class AudioFlowViewModel(application: Application) : AndroidViewModel(applicatio
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         runCatching { app.startActivity(intent) }
+    }
+
+    fun openAccessibilitySettings() {
+        val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { getApplication<Application>().startActivity(intent) }
     }
 
     fun buildEnableBluetoothIntent(): Intent = Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)
